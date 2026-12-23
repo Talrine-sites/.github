@@ -1,0 +1,6 @@
+{
+  "name": "Talrine Sites Verify CI",
+  "description": "标准独立站 CI 门禁：红线与密钥守卫 + WordPress PHP 8.3 语法检查 + 前端 pnpm 质量检查 + 统一 verify 聚合",
+  "iconName": "octicon shield-check",
+  "categories": ["PHP", "TypeScript", "WordPress"]
+}

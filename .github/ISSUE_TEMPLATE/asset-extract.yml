@@ -1,0 +1,29 @@
+name: Asset Extract / 沉淀通用资产
+description: 将单站验证跑通的主题、区块、插件或脚本抽离沉淀到 wp-assets 跨站复用
+title: "chore: extract "
+labels: ["asset-extract"]
+body:
+  - type: input
+    id: source_site
+    attributes:
+      label: 来源站点
+      placeholder: 例如 site-brand-a
+    validations:
+      required: true
+  - type: dropdown
+    id: asset_type
+    attributes:
+      label: 资产类型
+      options:
+        - 自研插件（wp-assets/plugins/）
+        - 通用主题 / 区块（wp-assets/themes/）
+        - Docker / WP-CLI 运维脚本（wp-assets/docker|scripts/）
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 抽离范围与解耦要求
+      placeholder: 说明需要去除哪些单站硬编码（域名、配色、API Key），如何通过配置项注入
+    validations:
+      required: true

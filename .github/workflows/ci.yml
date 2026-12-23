@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-guard:
+    uses: ./.github/workflows/reusable-repo-guard.yml
+    with:
+      guard_ref: ${{ github.sha }}
+
+  unit-tests:
+    name: Guard Script Unit Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run unit tests
+        run: node --test scripts/*.test.mjs
+
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    needs: [repo-guard, unit-tests]
+    if: always()
+    steps:
+      - name: Aggregate required checks
+        run: |
+          if [ "${{ needs.repo-guard.result }}" != "success" ] || [ "${{ needs.unit-tests.result }}" != "success" ]; then
+            echo "One or more required checks failed."
+            exit 1
+          fi
+          echo "All required checks passed."

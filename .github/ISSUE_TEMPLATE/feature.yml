@@ -1,0 +1,35 @@
+name: Feature / 定制需求
+description: 独立站页面、主题、插件或前端交互定制需求
+title: "feat: "
+labels: ["feature"]
+body:
+  - type: input
+    id: target
+    attributes:
+      label: 目标仓库 / 站点
+      placeholder: 例如 site-brand-a 或 wp-assets
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: 需求目标与背景
+      placeholder: 描述要实现的业务效果或转化目标
+    validations:
+      required: true
+  - type: dropdown
+    id: checkout_impact
+    attributes:
+      label: 是否涉及 WooCommerce 结账 / 支付 / 订单链路？
+      options:
+        - 否（低风险）
+        - 是（高风险，需重点验证与备份）
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      placeholder: "- [ ] 移动端与桌面端展示正常\n- [ ] 不影响现有插件升级"
+    validations:
+      required: true

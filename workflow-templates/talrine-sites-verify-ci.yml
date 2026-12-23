@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-guard:
+    uses: Talrine-sites/.github/.github/workflows/reusable-repo-guard.yml@v1
+
+  wp-php-quality:
+    uses: Talrine-sites/.github/.github/workflows/reusable-wp-php-quality.yml@v1
+
+  frontend-quality:
+    uses: Talrine-sites/.github/.github/workflows/reusable-frontend-quality.yml@v1
+
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    needs: [repo-guard, wp-php-quality, frontend-quality]
+    if: always()
+    steps:
+      - name: Aggregate required checks
+        run: |
+          for res in "${{ needs.repo-guard.result }}" "${{ needs.wp-php-quality.result }}" "${{ needs.frontend-quality.result }}"; do
+            if [ "$res" != "success" ]; then
+              echo "A required CI job failed (result=$res)."
+              exit 1
+            fi
+          done
+          echo "All required verify checks passed."

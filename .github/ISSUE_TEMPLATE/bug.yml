@@ -1,0 +1,35 @@
+name: Bug / 缺陷报告
+description: 反馈独立站页面异常、主题/插件错误或结账故障
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: input
+    id: target
+    attributes:
+      label: 受影响站点 / 插件
+      placeholder: 例如 site-brand-a / talrine-checkout
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: 严重程度
+      options:
+        - P0 - 阻断下单 / 支付 / 整站白屏
+        - P1 - 核心购物流程异常
+        - P2 - 页面样式或次要功能问题
+        - P3 - 轻微体验问题
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤与现象
+      placeholder: 页面路径、触发操作、预期结果与实际报错
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 错误日志 / 截图说明（切勿贴敏感密钥）
+      placeholder: 如有 PHP 错误日志或浏览器控制台报错请粘贴关键行

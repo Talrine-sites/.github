@@ -1,0 +1,87 @@
+name: Reusable WordPress ZIP Release
+
+on:
+  workflow_call:
+    inputs:
+      asset_path:
+        description: Relative path to the theme or plugin directory (e.g. plugins/talrine-checkout)
+        required: true
+        type: string
+      asset_slug:
+        description: Output ZIP root folder and filename slug (e.g. talrine-checkout)
+        required: true
+        type: string
+      build_frontend:
+        description: Whether to run pnpm install && pnpm run build inside asset_path before zipping
+        required: false
+        type: boolean
+        default: false
+      attach_to_release:
+        description: Upload ZIP to the triggering GitHub Release when event is release
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  package-zip:
+    name: Package WordPress ZIP (${{ inputs.asset_slug }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm for frontend build
+        if: inputs.build_frontend
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Setup Node.js for frontend build
+        if: inputs.build_frontend
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build frontend assets
+        if: inputs.build_frontend
+        working-directory: ${{ inputs.asset_path }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Create clean installable ZIP
+        env:
+          ASSET_PATH: ${{ inputs.asset_path }}
+          ASSET_SLUG: ${{ inputs.asset_slug }}
+        run: |
+          set -euo pipefail
+          rm -rf ".dist-stage" "${ASSET_SLUG}.zip"
+          mkdir -p ".dist-stage/${ASSET_SLUG}"
+          rsync -a \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='node_modules' \
+            --exclude='tests' \
+            --exclude='.DS_Store' \
+            --exclude='*.map' \
+            --exclude='.env*' \
+            "${ASSET_PATH}/" ".dist-stage/${ASSET_SLUG}/"
+          (cd .dist-stage && zip -rq "../${ASSET_SLUG}.zip" "${ASSET_SLUG}")
+          ls -lh "${ASSET_SLUG}.zip"
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.asset_slug }}-zip
+          path: ${{ inputs.asset_slug }}.zip
+          if-no-files-found: error
+
+      - name: Attach ZIP to GitHub Release
+        if: inputs.attach_to_release && github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ASSET_SLUG: ${{ inputs.asset_slug }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" "${ASSET_SLUG}.zip" --clobber

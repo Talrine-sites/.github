@@ -1,0 +1,39 @@
+name: Site Ops / 建站・升级・迁移工单
+description: 新站纳管、插件/WooCommerce 大版本升级、备份恢复或脱离 Hostinger 迁移
+title: "ops: "
+labels: ["ops"]
+body:
+  - type: input
+    id: target
+    attributes:
+      label: 目标站点
+      placeholder: 例如 site-brand-a
+    validations:
+      required: true
+  - type: dropdown
+    id: op_type
+    attributes:
+      label: 运维类型
+      options:
+        - 新站首次纳管（建仓 + 清单 + R2 备份）
+        - 插件 / WooCommerce / WordPress 升级
+        - 备份演练 / 数据恢复
+        - DNS 切换 / 脱离 Hostinger 迁移
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: 安全与备份前置确认
+      options:
+        - label: 已确认存在最新的数据库（.sql）与 wp-content/uploads/ 外部备份
+          required: true
+        - label: 已明确回滚步骤
+          required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: 执行步骤与回滚方案
+      placeholder: 列出执行顺序、验证项与异常回滚方式
+    validations:
+      required: true
