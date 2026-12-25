@@ -1,6 +1,6 @@
 # Talrine-sites/.github
 
-`Talrine-sites` 组织级公开工程底座，为组织内所有仓库（含全部私有仓）提供：
+`Talrine-sites`（基于 WordPress + WooCommerce 的「网站主题 · 功能插件 · 站点配置」三层解耦独立站组织）的公开工程底座，为组织内所有仓库（含全部私有仓）提供：
 
 - **默认社区健康文件与模板**（GitHub 自动继承）：`SECURITY.md`、`CONTRIBUTING.md`、`.github/ISSUE_TEMPLATE/*`、`.github/pull_request_template.md`
 - **确定性红线守卫脚本**（`scripts/`）：拦截误提交 `wp-config.php`、`.env`、`uploads/`、`.sql`、WordPress Core、未授权包管理器锁文件与高置信密钥
