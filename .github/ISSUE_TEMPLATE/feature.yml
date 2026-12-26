@@ -31,7 +31,7 @@ body:
     id: change_risk
     attributes:
       label: 整体变更风险
-      description: 独立评估影响范围、数据写入、可恢复性和停机风险。生产表迁移即使不涉及结账，也要按高风险或更高等级评估。
+      description: 独立评估影响范围、数据写入、可恢复性和停机风险。涉及 WooCommerce 结账或支付、插件大升级、生产数据库变更、DNS 切换或主机迁移，选 High 或 Critical。纯文案调整可评估为 Low。
       options:
         - Low
         - Medium

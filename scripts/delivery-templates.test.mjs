@@ -29,4 +29,7 @@ test('checkout scope and change risk are separate required questions', () => {
   for (const label of ['Low', 'Medium', 'High', 'Critical']) {
     assert.ok(part('change_risk').includes(label));
   }
+  for (const signal of ['结账或支付', '插件大升级', '生产数据库', 'DNS', '主机迁移', 'High 或 Critical', '纯文案']) {
+    assert.ok(part('change_risk').includes(signal), signal);
+  }
 });
