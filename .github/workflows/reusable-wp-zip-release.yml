@@ -107,10 +107,23 @@ jobs:
           if (!plugin) {
             check('index.php');
             check('functions.php');
-            if (exists('theme-contract.json')) {
+            if (slug.startsWith('talrine-') || exists('theme-contract.json')) {
               const contract = JSON.parse(read('theme-contract.json'));
               if (contract.version !== version || contract.slug !== slug) throw new Error('Theme contract mismatch');
-              for (const file of contract.templates || []) check(file);
+              const v2 = Number(contract.contract_version || 1) >= 2;
+              if ((v2 || contract.templates !== undefined) && !Array.isArray(contract.templates)) {
+                throw new Error('Theme templates must be an array');
+              }
+              if (v2) {
+                for (const file of ['inc/_kit/class-talrine-theme-kit.php', 'inc/_kit/ui-arbiter.js',
+                  'page.php', 'search.php', '404.php', 'woocommerce/archive-product.php', 'woocommerce/single-product.php']) check(file);
+              }
+              for (const file of contract.templates || []) {
+                if (typeof file !== 'string' || !/^[\w.-]+(?:\/[\w.-]+)*$/.test(file)) throw new Error('Invalid template');
+                check(file);
+              }
+              const runtime = read('functions.php').match(/(?:define\(\s*'TALRINE_[A-Z0-9_]+_VERSION'\s*,|^\s*'version'\s*=>)\s*'(\d+\.\d+\.\d+)'/m);
+              if (runtime && runtime[1] !== version) throw new Error('Theme runtime version mismatch');
             }
           }
           if (exists('package.json')) {
@@ -121,7 +134,8 @@ jobs:
               const manifest = JSON.parse(read('dist/.vite/manifest.json'));
               if (!Object.values(manifest).some(chunk => chunk.isEntry)) throw new Error('Missing Vite entry');
               const entry = manifest['src/theme.ts'];
-              if (!plugin && exists('src/theme.ts') && (!entry?.isEntry || !entry.css?.length || !/\.m?js$/.test(entry.file))) {
+              if (!plugin && exists('src/theme.ts') && (!entry?.isEntry || !Array.isArray(entry.css) || !entry.css.length
+                || !entry.css.every(file => typeof file === 'string' && /\.css$/.test(file)) || !/\.m?js$/.test(entry.file))) {
                 throw new Error('Missing theme entry or styles');
               }
               for (const chunk of Object.values(manifest)) {

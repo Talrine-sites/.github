@@ -55,8 +55,41 @@ test('frontend setup honors a pinned package manager and refuses incomplete Vite
   put('dist/.vite/manifest.json', JSON.stringify({ 'src/theme.ts': entry }));
   put('dist/app.js', 'app');
   assert.notEqual(run(pack).status, 0);
+  put('dist/.vite/manifest.json', JSON.stringify({ 'src/theme.ts': { ...entry, css: ['app.js'] } }));
+  assert.notEqual(run(pack).status, 0, 'JavaScript accepted as a stylesheet');
+  put('dist/.vite/manifest.json', JSON.stringify({ 'src/theme.ts': entry }));
   put('dist/app.css', 'body {}');
   build();
+});
+
+test('contract templates, theme kit and runtime version agree before packaging', t => {
+  const { run, put, build, dir } = fixture(t);
+  put('style.css', '/*\nTheme Name: Test\nVersion: 1.2.3\n*/');
+  put('index.php', '<?php');
+  put('functions.php', "<?php define( 'TALRINE_DEMO_VERSION', '1.2.3' );");
+  const declare = templates => put('theme-contract.json', JSON.stringify({
+    version: '1.2.3', slug: 'sample', contract_version: 2, templates,
+  }));
+  declare(['front-page.php']);
+  mkdirSync(join(dir, 'inc/_kit'), { recursive: true });
+  mkdirSync(join(dir, 'woocommerce'));
+  for (const page of ['front-page', 'page', 'search', '404', 'woocommerce/archive-product', 'woocommerce/single-product']) {
+    put(page + '.php', '<?php');
+  }
+  assert.notEqual(run(pack).status, 0, 'Missing Kit accepted');
+  put('inc/_kit/class-talrine-theme-kit.php', '<?php');
+  assert.notEqual(run(pack).status, 0, 'Missing Kit UI accepted');
+  put('inc/_kit/ui-arbiter.js', 'void 0');
+  build();
+  for (const invalid of [null, false, ['missing.php']]) {
+    declare(invalid);
+    assert.notEqual(run(pack).status, 0);
+  }
+  declare(['front-page.php']);
+  for (const runtime of ["define( 'TALRINE_DEMO_VERSION', '1.2.2' );", "'version' => '1.2.2',"]) {
+    put('functions.php', '<?php\n' + runtime);
+    assert.notEqual(run(pack).status, 0, 'Stale runtime constant accepted');
+  }
 });
 
 test('standalone plugin and theme packages use a versioned filename, fixed slug root and exact SHA-256 line', t => {
