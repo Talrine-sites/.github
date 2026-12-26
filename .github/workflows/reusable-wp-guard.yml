@@ -1,0 +1,88 @@
+name: Reusable WP/Woo P0 Guard
+
+on:
+  workflow_call:
+    inputs:
+      diff_only:
+        description: "Only scan PR diff lines + new files (recommended to avoid legacy debt)"
+        required: false
+        type: boolean
+        default: true
+      p0_only:
+        description: "Only fail on blocking P0 / error-level findings"
+        required: false
+        type: boolean
+        default: true
+      check_blueprint:
+        description: "Also run `talrine-wp-mcp blueprint-guard --repo .` (for site-* and sites-config repos)"
+        required: false
+        type: boolean
+        default: false
+      release_tag:
+        description: "Specific talrine-wp-mcp release tag (defaults to latest)"
+        required: false
+        type: string
+        default: latest
+    secrets:
+      wp_mcp_token:
+        description: "Fine-grained token with Contents:Read on Talrine-sites/wp-mcp (to download private release binary)"
+        required: true
+
+jobs:
+  wp-p0-guard:
+    name: WP/Woo P0 Static Guard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout target repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download precompiled talrine-wp-mcp (Linux x86_64)
+        env:
+          GH_TOKEN: ${{ secrets.wp_mcp_token }}
+        run: |
+          set -euo pipefail
+          TMP_DIR="$(mktemp -d)"
+          if [ "${{ inputs.release_tag }}" = "latest" ]; then
+            gh release download --repo Talrine-sites/wp-mcp \
+              --pattern "*-linux-x86_64.tar.gz" \
+              --pattern "SHA256SUMS.txt" \
+              --dir "$TMP_DIR" --clobber
+          else
+            gh release download "${{ inputs.release_tag }}" --repo Talrine-sites/wp-mcp \
+              --pattern "*-linux-x86_64.tar.gz" \
+              --pattern "SHA256SUMS.txt" \
+              --dir "$TMP_DIR" --clobber
+          fi
+          ARCHIVE="$(find "$TMP_DIR" -maxdepth 1 -name '*-linux-x86_64.tar.gz' | head -n 1)"
+          (cd "$TMP_DIR" && grep "$(basename "$ARCHIVE")$" SHA256SUMS.txt | sha256sum -c -)
+          tar -xzf "$ARCHIVE" -C "$TMP_DIR"
+          install -m 755 "${TMP_DIR}/talrine-wp-mcp" /usr/local/bin/talrine-wp-mcp
+          talrine-wp-mcp --version
+
+      - name: Run talrine-wp-mcp guard
+        run: |
+          set -euo pipefail
+          ARGS=(guard --repo .)
+          if [ "${{ inputs.p0_only }}" = "true" ]; then
+            ARGS+=(--p0-only)
+          fi
+          if [ "${{ inputs.diff_only }}" = "true" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_REF="origin/${{ github.base_ref }}"
+            git diff --name-only "${BASE_REF}...HEAD" || true
+            # Stage PR diff against merge-base in a detached index-safe check or run full guard when base missing
+            if git rev-parse --verify "${BASE_REF}" >/dev/null 2>&1; then
+              git reset --soft "$(git merge-base "${BASE_REF}" HEAD)"
+              ARGS+=(--diff)
+            fi
+          fi
+          talrine-wp-mcp "${ARGS[@]}"
+
+      - name: Run talrine-wp-mcp blueprint-guard
+        if: ${{ inputs.check_blueprint }}
+        run: |
+          set -euo pipefail
+          talrine-wp-mcp blueprint-guard --repo .
