@@ -7,7 +7,7 @@ body:
     id: target
     attributes:
       label: 目标仓库 / 站点
-      placeholder: 例如 site-brand-a 或 wp-assets
+      placeholder: 例如 wp-assets 或 sites-config 中的站点标识
     validations:
       required: true
   - type: textarea
@@ -22,8 +22,21 @@ body:
     attributes:
       label: 是否涉及 WooCommerce 结账 / 支付 / 订单链路？
       options:
-        - 否（低风险）
-        - 是（高风险，需重点验证与备份）
+        - "否"
+        - "是"
+        - 待确认
+    validations:
+      required: true
+  - type: dropdown
+    id: change_risk
+    attributes:
+      label: 整体变更风险
+      description: 独立评估影响范围、数据写入、可恢复性和停机风险。生产表迁移即使不涉及结账，也要按高风险或更高等级评估。
+      options:
+        - Low
+        - Medium
+        - High
+        - Critical
     validations:
       required: true
   - type: textarea
