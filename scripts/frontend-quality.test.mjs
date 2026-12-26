@@ -57,6 +57,11 @@ test('a standalone nested package keeps its own lockfile and uses caller fallbac
   assert.equal(result.install_dir, 'ui');
 });
 
+test('an independent package cannot use an unrelated ancestor lockfile', (t) => {
+  const files = { 'package.json': '{"packageManager":"pnpm@12.29.0"}', 'pnpm-lock.yaml': '', 'ui/package.json': '{}' };
+  assert.match(detect(t, 'ui', files, 1), /Missing ui\/pnpm-lock.yaml/);
+});
+
 test('a nested lockfile cannot replace a missing workspace lockfile', (t) => {
   const files = { ...workspace, 'themes/example/pnpm-lock.yaml': 'stale' };
   delete files['pnpm-lock.yaml'];

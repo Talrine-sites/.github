@@ -54,7 +54,7 @@ jobs:
           const parents = [work];
           while (parents.at(-1) !== '.') parents.push(dirname(parents.at(-1)));
           const nearest = (file) => parents.find((dir) => fs.existsSync(join(dir, file)));
-          const root = nearest('pnpm-workspace.yaml') ?? nearest('pnpm-lock.yaml') ?? work;
+          const root = nearest('pnpm-workspace.yaml') ?? work;
           const lockfile = join(root, 'pnpm-lock.yaml');
           if (!fs.existsSync(lockfile)) throw new Error('Missing ' + lockfile);
           const rootPkg = join(root, 'package.json');
