@@ -6,8 +6,8 @@ body:
   - type: input
     id: target
     attributes:
-      label: 目标站点
-      placeholder: 例如 site-brand-a
+      label: 目标站点标识
+      placeholder: 仅填内部 siteId，公开工单请勿填写站点隐私或凭据
     validations:
       required: true
   - type: dropdown
@@ -15,25 +15,27 @@ body:
     attributes:
       label: 运维类型
       options:
-        - 新站首次纳管（建仓 + 清单 + R2 备份）
+        - 新站首次纳管（安装 Deployer，在 sites-config 建立站点配置）
         - 插件 / WooCommerce / WordPress 升级
         - 备份演练 / 数据恢复
         - DNS 切换 / 脱离 Hostinger 迁移
     validations:
       required: true
-  - type: checkboxes
+  - type: dropdown
     id: safety
     attributes:
-      label: 安全与备份前置确认
+      label: 生产变更准备状态
+      description: Hostinger 托管期日常使用主机自带备份。生产文件或数据库变更前须核实最新备份、回滚方案并取得明确授权。工单登记本身不授权执行。
       options:
-        - label: 已确认存在最新的数据库（.sql）与 wp-content/uploads/ 外部备份
-          required: true
-        - label: 已明确回滚步骤
-          required: true
+        - 不涉及生产，仅登记、准备配置或在隔离环境验证
+        - 涉及生产，备份、回滚或授权尚未核实，暂停执行
+        - 已核实最新备份和回滚步骤，并已取得本次明确授权
+    validations:
+      required: true
   - type: textarea
     id: plan
     attributes:
       label: 执行步骤与回滚方案
-      placeholder: 列出执行顺序、验证项与异常回滚方式
+      placeholder: 说明执行顺序、验收项、回滚步骤。涉及生产时在受控记录中补充备份时间、覆盖范围和授权依据。
     validations:
       required: true

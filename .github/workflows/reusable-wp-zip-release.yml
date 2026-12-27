@@ -32,17 +32,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve frontend package manager
+        id: frontend
+        if: inputs.build_frontend
+        env:
+          ASSET_PATH: ${{ inputs.asset_path }}
+        run: |
+          set -euo pipefail
+          source_dir="$(cd "$ASSET_PATH" && pwd -P)"
+          [[ "$source_dir/" == "$(pwd -P)/"* && "$ASSET_PATH" != *$'\n'* && "$ASSET_PATH" != *$'\r'* ]] || exit 1
+          package="$ASSET_PATH/package.json"
+          if [[ -f pnpm-workspace.yaml && -f package.json ]]; then package=package.json; fi
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          node -e 'const pkg = JSON.parse(require("node:fs").readFileSync(process.argv[1])); console.log("version=" + (pkg.packageManager ? "" : "10"))' "$package" >> "$GITHUB_OUTPUT"
+
       - name: Setup pnpm for frontend build
         if: inputs.build_frontend
         uses: pnpm/action-setup@v4
         with:
-          version: "10"
-
-      - name: Setup Node.js for frontend build
-        if: inputs.build_frontend
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
+          package_json_file: ${{ steps.frontend.outputs.package }}
+          version: ${{ steps.frontend.outputs.version }}
 
       - name: Build frontend assets
         if: inputs.build_frontend
@@ -52,13 +66,19 @@ jobs:
           pnpm run build
 
       - name: Create clean installable ZIP
+        id: package
         env:
           ASSET_PATH: ${{ inputs.asset_path }}
           ASSET_SLUG: ${{ inputs.asset_slug }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          rm -rf ".dist-stage" "${ASSET_SLUG}.zip"
-          mkdir -p ".dist-stage/${ASSET_SLUG}"
+          [[ "$ASSET_SLUG" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || exit 1
+          source_dir="$(cd "$ASSET_PATH" && pwd -P)"
+          [[ "$source_dir/" == "$(pwd -P)/"* ]] || exit 1
+          stage="$(mktemp -d)"
+          out="$(mktemp -d)"
+          mkdir -p "$stage/$ASSET_SLUG"
           rsync -a \
             --exclude='.git' \
             --exclude='.github' \
@@ -67,21 +87,109 @@ jobs:
             --exclude='.DS_Store' \
             --exclude='*.map' \
             --exclude='.env*' \
-            "${ASSET_PATH}/" ".dist-stage/${ASSET_SLUG}/"
-          (cd .dist-stage && zip -rq "../${ASSET_SLUG}.zip" "${ASSET_SLUG}")
-          ls -lh "${ASSET_SLUG}.zip"
+            "$source_dir/" "$stage/$ASSET_SLUG/"
+          [[ -z "$(find "$stage" -type l -print -quit)" ]] || exit 1
+          cd "$stage"
+          version="$(node <<'NODE'
+          const fs = require('node:fs');
+          const slug = process.env.ASSET_SLUG;
+          const read = file => fs.readFileSync(slug + '/' + file, 'utf8');
+          const exists = file => fs.existsSync(slug + '/' + file);
+          const plugin = exists(slug + '.php');
+          const header = read(plugin ? slug + '.php' : 'style.css').slice(0, 8192);
+          const version = header.match(/^[ \t*]*Version:[ \t]*((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))[ \t]*$/mi)?.[1];
+          if (!version) throw new Error('Expected a SemVer WordPress header');
+          const check = file => {
+            if (typeof file !== 'string' || file.startsWith('/') || file.split('/').includes('..')) throw new Error('Invalid file');
+            const stat = fs.statSync(slug + '/' + file);
+            if (!stat.isFile() || !stat.size) throw new Error('Invalid or empty ' + file);
+          };
+          if (!plugin) {
+            check('index.php');
+            check('functions.php');
+            if (slug.startsWith('talrine-') || exists('theme-contract.json')) {
+              const contract = JSON.parse(read('theme-contract.json'));
+              if (contract.version !== version || contract.slug !== slug) throw new Error('Theme contract mismatch');
+              const v2 = Number(contract.contract_version || 1) >= 2;
+              if ((v2 || contract.templates !== undefined) && !Array.isArray(contract.templates)) {
+                throw new Error('Theme templates must be an array');
+              }
+              if (v2) {
+                for (const file of ['inc/_kit/class-talrine-theme-kit.php', 'inc/_kit/ui-arbiter.js',
+                  'page.php', 'search.php', '404.php', 'woocommerce/archive-product.php', 'woocommerce/single-product.php']) check(file);
+              }
+              for (const file of contract.templates || []) {
+                if (typeof file !== 'string' || !/^[\w.-]+(?:\/[\w.-]+)*$/.test(file)) throw new Error('Invalid template');
+                check(file);
+              }
+              const runtime = read('functions.php').match(/(?:define\(\s*'TALRINE_[A-Z0-9_]+_VERSION'\s*,|^\s*'version'\s*=>)\s*'(\d+\.\d+\.\d+)'/m);
+              if (runtime && runtime[1] !== version) throw new Error('Theme runtime version mismatch');
+            }
+          }
+          if (exists('package.json')) {
+            const pkg = JSON.parse(read('package.json'));
+            if (pkg.version && pkg.version !== version) throw new Error('Package version mismatch');
+            if (pkg.scripts?.build && !fs.readdirSync(slug + '/dist').length) throw new Error('Empty dist');
+            if (/\bvite\b/.test(pkg.scripts?.build)) {
+              const manifest = JSON.parse(read('dist/.vite/manifest.json'));
+              if (!Object.values(manifest).some(chunk => chunk.isEntry)) throw new Error('Missing Vite entry');
+              const entry = manifest['src/theme.ts'];
+              if (!plugin && exists('src/theme.ts') && (!entry?.isEntry || !Array.isArray(entry.css) || !entry.css.length
+                || !entry.css.every(file => typeof file === 'string' && /\.css$/.test(file)) || !/\.m?js$/.test(entry.file))) {
+                throw new Error('Missing theme entry or styles');
+              }
+              for (const chunk of Object.values(manifest)) {
+                for (const key of [...(chunk.imports || []), ...(chunk.dynamicImports || [])]) {
+                  if (!Object.hasOwn(manifest, key)) throw new Error('Missing Vite chunk ' + key);
+                }
+                for (const file of [chunk.file, ...(chunk.css || []), ...(chunk.assets || [])]) check('dist/' + file);
+              }
+            }
+          }
+          console.log(version);
+          NODE
+          )"
+          [[ -z "$RELEASE_TAG" || "$RELEASE_TAG" = "v$version" ]] || exit 1
+          zip_file="${ASSET_SLUG}-v${version}.zip"
+          export TZ=UTC LC_ALL=C
+          find "$ASSET_SLUG" -type d -exec chmod 755 {} +
+          find "$ASSET_SLUG" -type f -exec chmod 644 {} +
+          find "$ASSET_SLUG" -exec touch -t 200001010000.00 {} +
+          find "$ASSET_SLUG" -print | sort | zip -qX -@ "$out/$zip_file"
+          cd "$out"
+          unzip -tq "$zip_file"
+          sha256sum "$zip_file" > SHA256SUMS.txt
+          echo "dir=$out" >> "$GITHUB_OUTPUT"
+          echo "zip=$zip_file" >> "$GITHUB_OUTPUT"
 
       - name: Upload ZIP artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.asset_slug }}-zip
-          path: ${{ inputs.asset_slug }}.zip
+          path: |
+            ${{ steps.package.outputs.dir }}/${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.dir }}/SHA256SUMS.txt
           if-no-files-found: error
 
       - name: Attach ZIP to GitHub Release
         if: inputs.attach_to_release && github.event_name == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ASSET_SLUG: ${{ inputs.asset_slug }}
+          OUT: ${{ steps.package.outputs.dir }}
+          ZIP_FILE: ${{ steps.package.outputs.zip }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$RELEASE_TAG" "${ASSET_SLUG}.zip" --clobber
+        run: |
+          set -euo pipefail
+          ref="refs/tags/$RELEASE_TAG"
+          remote="$(git ls-remote --tags origin "$ref" "$ref^{}")"
+          target="$(awk -v ref="$ref" '$2==ref {tag=$1} $2==ref"^{}" {commit=$1} END {print commit ? commit : tag}' <<< "$remote")"
+          [[ "$target" == "$(git rev-parse HEAD)" ]] || { echo "::error::Release tag mismatch"; exit 1; }
+          check_dir="$(mktemp -d)"
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' > "$check_dir/names"
+          (cd "$OUT" && sha256sum --check SHA256SUMS.txt)
+          if ! grep -Eq '\.zip$|^SHA256SUMS\.txt$' "$check_dir/names"; then
+            gh release upload "$RELEASE_TAG" "$OUT/$ZIP_FILE" "$OUT/SHA256SUMS.txt"
+          fi
+          gh release download "$RELEASE_TAG" --dir "$check_dir" --pattern "$ZIP_FILE" --pattern SHA256SUMS.txt
+          cmp "$OUT/SHA256SUMS.txt" "$check_dir/SHA256SUMS.txt"
+          cmp "$OUT/$ZIP_FILE" "$check_dir/$ZIP_FILE"
