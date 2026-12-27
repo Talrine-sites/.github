@@ -92,6 +92,44 @@ test('contract templates, theme kit and runtime version agree before packaging',
   }
 });
 
+test('child themes can inherit templates and functions while ordinary and contracted themes keep their checks', t => {
+  const { put, run, build } = fixture(t);
+  const style = '/*\nTheme Name: Sample\nVersion: 1.2.3\nTemplate: parent\n*/';
+  put('style.css', style);
+  build();
+  put('sample.php', '<?php /* helper */');
+  build();
+  for (const value of ['', 'sample', '../parent']) {
+    put('style.css', style.replace('parent', value));
+    assert.notEqual(run(pack).status, 0);
+  }
+  put('style.css', style);
+  put('theme-contract.json', '{"slug":"sample","version":"1.2.3","contract_version":2}');
+  assert.notEqual(run(pack).status, 0);
+});
+
+test('the plugin header chooses one entry regardless of the output slug', t => {
+  const { put, build, run } = fixture(t);
+  const header = '<?php\n/*\nPlugin Name: Sample\nVersion: 1.2.3\n*/';
+  put('plugin.php', header);
+  build();
+  put('sample.php', '<?php\n/*\nVersion: 9.9.9\n*/');
+  build();
+  put('sample.php', header);
+  assert.notEqual(run(pack).status, 0);
+  put('sample.php', '<?php');
+  put('style.css', '/*\nTheme Name: Sample\nVersion: 1.2.3\nTemplate: parent\n*/');
+  assert.notEqual(run(pack).status, 0);
+});
+
+test('a version alone or plugin header past the first 8 KiB is not a plugin', t => {
+  const { put, run } = fixture(t);
+  put('sample.php', '<?php\n/*\nVersion: 1.2.3\n*/');
+  assert.notEqual(run(pack).status, 0);
+  put('sample.php', '<?php\n/*\nVersion: 1.2.3\n' + '文'.repeat(3000) + '\nPlugin Name: Sample\n*/');
+  assert.notEqual(run(pack).status, 0);
+});
+
 test('standalone plugin and theme packages use a versioned filename, fixed slug root and exact SHA-256 line', t => {
   for (const type of ['plugin', 'theme']) {
     const { run, put, build } = fixture(t);
