@@ -95,19 +95,43 @@ jobs:
           const slug = process.env.ASSET_SLUG;
           const read = file => fs.readFileSync(slug + '/' + file, 'utf8');
           const exists = file => fs.existsSync(slug + '/' + file);
-          const plugin = exists(slug + '.php');
-          const header = read(plugin ? slug + '.php' : 'style.css').slice(0, 8192);
-          const version = header.match(/^[ \t*]*Version:[ \t]*((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))[ \t]*$/mi)?.[1];
-          if (!version) throw new Error('Expected a SemVer WordPress header');
+          // WordPress reads header fields from the first 8 KiB, independently of the filename.
+          function headers(file) {
+            const fd = fs.openSync(slug + '/' + file, 'r');
+            try {
+              const bytes = Buffer.alloc(8192);
+              const text = bytes.toString('utf8', 0, fs.readSync(fd, bytes)).replace(/\r/g, '\n');
+              const fields = new Map();
+              for (const [, key, value] of text.matchAll(/^(?:[ \t]*<\?(?:php)?)?[ \t\/*#@]*(Plugin Name|Theme Name|Template|Version):(.*)$/gmi)) {
+                const name = key.toLowerCase();
+                if (!fields.has(name)) fields.set(name, value.replace(/(?:\*\/|\?>).*/, '').trim());
+              }
+              return fields;
+            } finally {
+              fs.closeSync(fd);
+            }
+          }
+          const style = exists('style.css') ? headers('style.css') : new Map();
+          const plugins = fs.readdirSync(slug, { withFileTypes: true })
+            .filter(f => f.isFile() && !f.name.startsWith('.') && f.name.endsWith('.php'))
+            .map(f => headers(f.name)).filter(h => h.get('plugin name'));
+          if (plugins.length + Number(!!style.get('theme name')) !== 1) throw new Error('Expected exactly one WordPress plugin or theme entry');
+          const plugin = plugins.length === 1;
+          if (plugin && exists('theme-contract.json')) throw new Error('Plugin contains a theme contract');
+          const version = (plugin ? plugins[0] : style).get('version');
+          if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)) throw new Error('Expected a SemVer WordPress header');
           const check = file => {
             if (typeof file !== 'string' || file.startsWith('/') || file.split('/').includes('..')) throw new Error('Invalid file');
             const stat = fs.statSync(slug + '/' + file);
             if (!stat.isFile() || !stat.size) throw new Error('Invalid or empty ' + file);
           };
           if (!plugin) {
-            check('index.php');
-            check('functions.php');
-            if (slug.startsWith('talrine-') || exists('theme-contract.json')) {
+            const parent = style.get('template');
+            if (parent && (parent === slug || !/^[\w-][\w.-]*$/.test(parent))) throw new Error('Invalid parent theme');
+            const contracted = slug.startsWith('talrine-') || exists('theme-contract.json');
+            if (contracted || !parent) check('index.php');
+            if (contracted) {
+              check('functions.php');
               const contract = JSON.parse(read('theme-contract.json'));
               if (contract.version !== version || contract.slug !== slug) throw new Error('Theme contract mismatch');
               const v2 = Number(contract.contract_version || 1) >= 2;
